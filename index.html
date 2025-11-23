@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>割草机工程计算器 (实时公式版)</title>
+  <style>
+    :root { --primary: #2563eb; --bg: #f8fafc; --text: #1e293b; --border: #cbd5e1; }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: "SF Mono", system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+
+    /* 顶栏 - 压缩高度 */
+    header { height: 48px; background: #1e293b; color: #fff; display: flex; align-items: center; padding: 0 16px; flex-shrink: 0; justify-content: space-between; border-bottom: 2px solid var(--primary); }
+    header h1 { margin: 0; font-size: 16px; font-weight: 600; letter-spacing: 0.5px; }
+
+    /* 主布局 - 减少间距 */
+    main { flex: 1; display: flex; padding: 8px; gap: 8px; overflow: hidden; }
+
+    /* 左侧：输入区 - 固定宽度并允许滚动 */
+    .left-panel { flex: 0 0 450px; display: flex; flex-direction: column; gap: 12px; overflow-y: auto; padding-right: 4px; }
+
+    /* 右侧：结果 + 公式区 */
+    .right-panel { flex: 1; display: flex; flex-direction: column; gap: 8px; min-width: 0; overflow: hidden; }
+
+    /* 卡片通用 - 减少内边距 */
+    .card { background: #fff; border: 1px solid var(--border); border-radius: 6px; padding: 14px; box-shadow: 0 1px 2px rgba(0,0,0,0.03); }
+    .card h2 { margin: 0 0 12px 0; font-size: 15px; color: #475569; border-bottom: 1px solid #e2e8f0; padding-bottom: 8px; font-weight: 700; text-transform: uppercase; }
+
+    /* 表单控件 - 减小高度和间距 */
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    label { display: flex; flex-direction: column; font-size: 13px; font-weight: 500; color: #64748b; }
+    input, select { margin-top: 4px; padding: 0 8px; height: 34px; width: calc(100% - 10px); border: 1px solid #cbd5e1; border-radius: 4px; font-size: 15px; background: #fff; transition: 0.2s; }
+    input:focus, select:focus { outline: none; border-color: var(--primary); background: #eff6ff; box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.1); }
+
+    /* 强调输入 */
+    input.highlight-input { border-color: #2563eb; font-weight: bold; color: #2563eb; background: #eff6ff; }
+
+    /* 按钮 - 减小高度 */
+    .btn-group { display: flex; gap: 8px; margin-top: 8px; }
+    button { flex: 1; height: 36px; border: none; border-radius: 4px; background: #e2e8f0; color: #334155; font-size: 14px; cursor: pointer; font-weight: 600; }
+    button:hover { background: #cbd5e1; }
+    button.primary { background: var(--primary); color: #fff; }
+    button.primary:hover { background: #1d4ed8; }
+
+    /* 公式展示区 - 压缩高度 */
+    .formula-section { flex: 0 0 auto; background: #fff; border-top: 3px solid #2563eb; overflow: hidden; font-size: 13px; display: flex; flex-direction: column; max-height: 170px; }
+    .formula-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; padding: 8px; background: #f8fafc; }
+    .formula-item { background: #fff; padding: 8px; border: 1px solid #e2e8f0; border-radius: 4px; }
+    .math-title { font-weight: bold; color: #2563eb; margin-bottom: 4px; display: block; font-size: 12px; }
+    .math-expr { font-family: "Courier New", monospace; background: #f1f5f9; padding: 4px; border-radius: 3px; color: #334155; display: block; margin-bottom: 3px; border-left: 2px solid #94a3b8; font-size: 12px; line-height: 1.3; }
+    .math-desc { color: #64748b; font-size: 11px; line-height: 1.3; }
+
+    /* 结果表格 - 填充剩余空间 */
+    .table-container { flex: 1; overflow: auto; position: relative; border: 1px solid #e2e8f0; border-radius: 6px; background: #fff; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th { position: sticky; top: 0; background: #f1f5f9; color: #475569; font-weight: 600; text-align: right; padding: 8px; border-bottom: 1px solid #cbd5e1; white-space: nowrap; z-index: 10; font-size: 12px; }
+    td { padding: 6px 8px; border-bottom: 1px solid #f1f5f9; text-align: right; color: #334155; }
+    th:first-child, td:first-child { text-align: left; }
+    tr:hover { background: #f8fafc; }
+
+    /* 状态标 */
+    .badge { padding: 2px 8px; border-radius: 4px; font-size: 11px; font-weight: 700; display: inline-block; width: 50px; text-align: center; }
+    .ok { background: #dcfce7; color: #15803d; }
+    .warn { background: #fee2e2; color: #b91c1c; }
+    .mid { background: #fef3c7; color: #b45309; }
+    .danger { background: #ef4444; color: #fff; }
+
+    /* 响应式 */
+    @media (max-width: 1400px) {
+      .formula-grid { grid-template-columns: repeat(2, 1fr); }
+      .formula-section { max-height: 200px; }
+    }
+    @media (max-width: 900px) {
+      main { flex-direction: column; }
+      .left-panel { flex: 0 0 auto; max-height: 40vh; }
+      .formula-grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1>🌿 割草机爬坡能力工程计算器 <small style="opacity:0.7;font-size:13px">v2.0 Real-time</small></h1>
+</header>
+
+<main>
+  <div class="left-panel">
+
+    <section class="card">
+      <h2>1. 车辆模型</h2>
+      <div class="grid-2">
+        <label>驱动方式
+          <select id="driveType" onchange="compute()">
+            <option value="RWD" selected>后驱 (RWD)</option>
+            <option value="FWD">前驱 (FWD)</option>
+          </select>
+        </label>
+        <label>静态轴荷 (%)
+          <input id="kStatic" type="number" value="65" step="5" oninput="compute()" />
+        </label>
+      </div>
+      <div style="margin-top:8px; display:flex; gap:8px;">
+        <label style="flex:1">整机质量 (kg)
+          <input id="mass" type="number" value="15" step="0.1" oninput="compute()" />
+        </label>
+        <label style="width:calc(50% - 24px)">轴距 L (m)
+          <input id="wheelbase" type="number" value="0.40" step="0.01" oninput="compute()" />
+        </label>
+      </div>
+      <div class="grid-2" style="margin-top:8px">
+        <label>重心高 h (m)
+          <input id="cgHeight" type="number" value="0.15" step="0.01" oninput="compute()" />
+        </label>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>2. 动力与环境</h2>
+
+      <label style="margin-top:8px">加速度 a (m/s²)
+        <input id="acc" class="highlight-input" type="number" value="0.3" step="0.1" oninput="compute()" />
+      </label>
+
+      <div style="margin-top:8px">
+        <label>摩擦系数 μ
+          <div style="display:flex; gap:4px; margin-top:4px;">
+            <input id="mu" type="number" value="0.8" step="0.05" style="width:70px;text-align:center;font-weight:bold;color:#2563eb" oninput="compute()" />
+            <select id="muSelect" onchange="document.getElementById('mu').value=this.value;compute()" style="flex:1">
+              <option value="" disabled>-- 预设 --</option>
+              <option value="0.35">普通胎 (0.35)</option>
+              <option value="0.55">越野胎 (0.55)</option>
+              <option value="0.8" selected>钉子轮 (0.8)</option>
+              <option value="1.2">强力爪 (1.2)</option>
+            </select>
+          </div>
+        </label>
+      </div>
+
+      <div class="grid-2" style="margin-top:8px">
+        <label>轮半径 r (m)
+          <input id="radius" type="number" value="0.115" step="0.001" oninput="compute()" />
+        </label>
+        <label>滚阻系数 c_r
+          <input id="cR" type="number" value="0.05" step="0.01" oninput="compute()" />
+        </label>
+        <label>减速比 i
+          <input id="gearRatio" type="number" value="1.0" step="0.1" oninput="compute()" />
+        </label>
+        <label>效率 η
+          <input id="eff" type="number" value="0.85" step="0.01" oninput="compute()" />
+        </label>
+        <label>额定扭矩 (Nm)
+          <input id="T_rated" type="number" value="3.0" step="0.1" oninput="compute()" />
+        </label>
+        <label>峰值扭矩 (Nm)
+          <input id="T_peak" type="number" value="10.0" step="0.1" oninput="compute()" />
+        </label>
+      </div>
+
+      <label style="margin-top:8px">安全系数 K_peak
+        <input id="kPeak" type="number" value="1.5" step="0.1" oninput="compute()" />
+      </label>
+
+      <div class="btn-group">
+        <button class="primary" onclick="loadPreset('RWD')">后驱</button>
+        <button onclick="loadPreset('FWD')">前驱</button>
+      </div>
+    </section>
+
+  </div>
+
+  <div class="right-panel">
+
+    <div class="table-container">
+      <table id="resultTable">
+        <thead>
+          <tr>
+            <th>坡度</th>
+            <th>动态轴荷 %</th>
+            <th>F_req (N)</th>
+            <th>F_grip (N)</th>
+            <th>状态</th>
+            <th>单电机扭矩 (Nm)</th>
+            <th>峰值需求 (Nm)</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </div>
+
+    <div class="card formula-section" style="padding:0;">
+      <h2 style="margin:8px 10px;">🔢 核心计算公式</h2>
+      <div class="formula-grid">
+
+        <div class="formula-item">
+          <span class="math-title">1. 总牵引力需求 F_req</span>
+          <span class="math-expr">F = mg·sinθ + mg·cosθ·c_r + m·a</span>
+          <div class="math-desc">
+            坡度阻力 + 滚动阻力 + 惯性力(m·a)
+          </div>
+        </div>
+
+        <div class="formula-item">
+          <span class="math-title">2. 动态轴荷转移</span>
+          <span class="math-expr">Δ = (h / L) × (sinθ + a/g)</span>
+          <div class="math-desc">
+            重心越高、轴距越短、加速越大，转移越明显<br>
+            RWD 加载荷(+Δ)，FWD 减载荷(-Δ)
+          </div>
+        </div>
+
+        <div class="formula-item">
+          <span class="math-title">3. 抓地力极限 F_grip</span>
+          <span class="math-expr">F_grip = μ × N_drive</span>
+          <div class="math-desc">
+            N_drive = mg × (静态比例 ± Δ)<br>
+            必须满足 F_req &lt; F_grip 才不会打滑
+          </div>
+        </div>
+
+        <div class="formula-item">
+          <span class="math-title">4. 电机扭矩需求 T_motor</span>
+          <span class="math-expr">T = (F_req × r) / (2 × i × η)<br>T_peak_req = T × K_peak</span>
+          <div class="math-desc">
+            单电机扭矩（双驱对称）及峰值需求
+          </div>
+        </div>
+
+      </div>
+    </div>
+  </div>
+</main>
+
+<script>
+  const g = 9.81;
+  function fmt(x, d=2) { return (x===null||isNaN(x)) ? "-" : x.toFixed(d); }
+
+  // 核心计算函数 (实时触发)
+  function compute() {
+    // 1. 获取所有输入
+    const driveType = document.getElementById("driveType").value;
+    const L = parseFloat(document.getElementById("wheelbase").value) || 0.4;
+    const h = parseFloat(document.getElementById("cgHeight").value) || 0.15;
+    const kStatic = (parseFloat(document.getElementById("kStatic").value) || 60) / 100.0;
+
+    const mass = parseFloat(document.getElementById("mass").value) || 15;
+    const acc = parseFloat(document.getElementById("acc").value) || 0;
+    const mu = parseFloat(document.getElementById("mu").value) || 0.8;
+    const r = parseFloat(document.getElementById("radius").value) || 0.115;
+    const cR = parseFloat(document.getElementById("cR").value) || 0.05;
+
+    const gearRatio = parseFloat(document.getElementById("gearRatio").value) || 1;
+    const eff = parseFloat(document.getElementById("eff").value) || 0.85;
+    const T_rated = parseFloat(document.getElementById("T_rated").value) || 0;
+    const T_peak_limit = parseFloat(document.getElementById("T_peak").value) || 0;
+    const kPeak = parseFloat(document.getElementById("kPeak").value) || 1.5;
+
+    const tbody = document.querySelector("#resultTable tbody");
+    tbody.innerHTML = "";
+
+    // 2. 坡度循环 (0 - 60%, 步长5)
+    for (let S = 0; S <= 60; S += 5) {
+      const theta = Math.atan(S / 100.0);
+      const sin_t = Math.sin(theta);
+      const cos_t = Math.cos(theta);
+
+      // --- 物理计算核心 ---
+
+      // A. 轴荷转移 (含加速度)
+      const loadTransferRatio = (h / L) * (sin_t + (acc / g));
+
+      let k_dynamic = 0;
+      if (driveType === "RWD") {
+          k_dynamic = (kStatic * cos_t) + loadTransferRatio;
+      } else {
+          k_dynamic = (kStatic * cos_t) - loadTransferRatio;
+      }
+
+      const N_drive = mass * g * k_dynamic; // 驱动轮垂直压力
+
+      // B. 动力需求 (含加速度惯性力)
+      const F_req = (mass * g * sin_t) + (cR * mass * g * cos_t) + (mass * acc);
+
+      // C. 极限抓地
+      const F_grip_max = mu * N_drive;
+
+      // D. 电机扭矩
+      const T_wheel_total = F_req * r;
+      const T_motor = (T_wheel_total / 2) / (gearRatio * eff); // 单电机
+      const T_peak_req = T_motor * kPeak;
+
+      // --- 状态判定 ---
+      let status = "OK";
+      let cls = "ok";
+
+      if (k_dynamic <= 0.01) {
+        status = "翻车";
+        cls = "danger";
+      }
+      else if (F_req > F_grip_max) {
+        status = "打滑";
+        cls = "warn";
+      }
+      else if (T_peak_limit > 0 && T_peak_req > T_peak_limit) {
+        status = "无力";
+        cls = "warn";
+      }
+      else if (T_peak_limit > 0 && T_motor > T_peak_limit * 0.5) {
+        // 超过峰值扭矩50%算过载
+        status = "过载";
+        cls = "mid";
+      }
+
+      const row = document.createElement("tr");
+      row.innerHTML = `
+        <td style="font-weight:600">${S}% <span style="color:#94a3b8;font-size:11px">(${fmt(theta*180/Math.PI,1)}°)</span></td>
+        <td>${fmt(k_dynamic * 100, 1)}</td>
+        <td>${fmt(F_req, 1)}</td>
+        <td>${fmt(F_grip_max, 1)}</td>
+        <td><span class="badge ${cls}">${status}</span></td>
+        <td>${fmt(T_motor, 3)}</td>
+        <td style="color:${cls==='warn'?'#b91c1c':''}">${fmt(T_peak_req, 3)}</td>
+      `;
+      tbody.appendChild(row);
+    }
+  }
+
+  function loadPreset(type) {
+    // 只修改驱动方式和静态轴荷,保留用户设置的其他参数
+    document.getElementById("driveType").value = type;
+    document.getElementById("kStatic").value = (type === 'RWD') ? 65 : 40;
+    compute();
+  }
+
+  // 初始化
+  window.onload = () => loadPreset('RWD');
+</script>
+</body>
+</html>
